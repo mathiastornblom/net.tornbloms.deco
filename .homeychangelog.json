@@ -1,4 +1,7 @@
 {
+  "1.4.84": {
+    "en": "Fixed a crash in the pairing wizard that could occur after a failed login attempt — the device list step would throw a TypeError if the router returned a valid response but without the expected device_list array, causing the pairing screen to freeze instead of showing an error."
+  },
   "1.4.83": {
     "en": "Fixed an auth storm where satellite nodes configured with their own IP (instead of the master's) would all simultaneously re-authenticate on every poll cycle, burning through the router's lockout budget and causing -5002 wrong-password lockouts across the entire mesh."
   },

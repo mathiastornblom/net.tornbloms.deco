@@ -518,7 +518,7 @@ class TplinkDecoDriver extends Driver {
         //const deviceList = (await this.api.deviceList()) as DeviceListResponse;
         if (
           deviceList.error_code === 0 &&
-          deviceList.result.device_list.length > 0
+          deviceList.result?.device_list?.length > 0
         ) {
           // Use the master node's actual IP as the API endpoint for all devices.
           // This avoids relying on DNS (tplinkdeco.net) which can be unreliable,
