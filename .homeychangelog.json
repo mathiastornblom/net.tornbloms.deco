@@ -1,5 +1,7 @@
 {
-  "1.4.87": "Login now also tries a text/plain request format as a last resort (needed by some Deco S7-type firmware), and router error messages are logged in full for diagnostics.",
+  "1.4.87": {
+    "en": "Fixed client presence detection (offline clients no longer count as present, failed polls no longer count as everyone leaving, stale node data is dropped). Login now also tries a text/plain request format as a last resort for firmware that needs it."
+  },
   "1.4.86": {
     "en": "Fixed client presence detection: clients the router still lists as offline are no longer counted as present (so departures and left-mesh triggers now fire), a failed client-list poll is no longer treated as everyone leaving, and stale or duplicate entries from unresponsive nodes are dropped from the mesh-wide view."
   },
