@@ -51,6 +51,7 @@ class TplinkDecoDriver extends Driver {
   // merging confirmed-working per-node data sidesteps the question entirely and
   // costs zero extra API calls.
   private nodeClientLists = new Map<string, Map<string, any[]>>();
+  private nodeClientListTimes = new Map<string, number>();
 
   /**
    * Drops every piece of driver-level state that outlives a single device:
@@ -64,6 +65,7 @@ class TplinkDecoDriver extends Driver {
     this.authQueue.clear();
     this.diagRan.clear();
     this.nodeClientLists.clear();
+    this.nodeClientListTimes.clear();
     this.api = undefined;
     this.log('Driver resources released');
   }
@@ -88,6 +90,7 @@ class TplinkDecoDriver extends Driver {
       this.nodeClientLists.set(hostname, new Map());
     }
     this.nodeClientLists.get(hostname)!.set(nodeMac.toUpperCase(), clients);
+    this.nodeClientListTimes.set(`${hostname}|${nodeMac.toUpperCase()}`, Date.now());
   }
 
   /**
@@ -100,8 +103,18 @@ class TplinkDecoDriver extends Driver {
     const byNode = this.nodeClientLists.get(hostname);
     if (!byNode) return [];
     const merged: any[] = [];
-    for (const clients of byNode.values()) {
-      if (Array.isArray(clients)) merged.push(...clients);
+    const maxAgeMs = 5 * 60 * 1000;
+    const seen = new Set<string>();
+    for (const [nodeMac, clients] of byNode.entries()) {
+      const t = this.nodeClientListTimes.get(`${hostname}|${nodeMac}`) ?? 0;
+      if (Date.now() - t > maxAgeMs) continue; // stale node, ignore
+      if (!Array.isArray(clients)) continue;
+      for (const c of clients) {
+        if (c?.mac && !seen.has(c.mac)) {
+          seen.add(c.mac);
+          merged.push(c);
+        }
+      }
     }
     return merged;
   }

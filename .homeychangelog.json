@@ -1,4 +1,7 @@
 {
+  "1.4.86": {
+    "en": "Fixed client presence detection: clients the router still lists as offline are no longer counted as present (so departures and left-mesh triggers now fire), a failed client-list poll is no longer treated as everyone leaving, and stale or duplicate entries from unresponsive nodes are dropped from the mesh-wide view."
+  },
   "1.4.85": {
     "en": "Fixed login failures on many Deco models (X50, X60, XE75, XE75 Pro, M5 and others) where the router crashed or rejected the login because the app split the encrypted login signature into two blocks even though the router's 1024-bit key fits it in one; the block size is now derived from the key size."
   },

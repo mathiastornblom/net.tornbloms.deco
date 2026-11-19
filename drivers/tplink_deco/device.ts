@@ -1168,31 +1168,7 @@ class TplinkDecoDevice extends Device {
                 { form: 'client_list' },
                 Buffer.from(jsonRequest),
               ),
-            {
-              error_code: 0,
-              result: {
-                client_list: [
-                  {
-                    access_host: '',
-                    client_mesh: true,
-                    client_type: '',
-                    connection_type: '',
-                    down_speed: 0,
-                    enable_priority: false,
-                    interface: '',
-                    ip: '',
-                    mac: '',
-                    name: '',
-                    online: true,
-                    owner_id: '',
-                    remain_time: 0,
-                    space_id: '',
-                    up_speed: 0,
-                    wire_type: '',
-                  },
-                ],
-              },
-            },
+            { error_code: 1, result: { client_list: [] as any[] } },
             'Client List',
           );
           // let clientListResponse = (await this.api.clientList().catch((e) => {
@@ -1210,13 +1186,19 @@ class TplinkDecoDevice extends Device {
           // there are no connected clients. Use Array.isArray to handle all
           // non-array shapes (null, undefined, {}, 0, …).
           const rawClientList = clientListResponse?.result?.client_list;
-          const clientList = Array.isArray(rawClientList) ? rawClientList : [];
+          // Drop clients the router still lists but reports as offline, and
+          // entries without a MAC — otherwise departures are never detected.
+          const clientList = (Array.isArray(rawClientList) ? rawClientList : []).filter(
+            (c: any) => c && c.mac && c.online !== false,
+          );
+          // A failed poll must not be read as "everyone left".
+          const clientPollOk = clientListResponse?.error_code === 0;
 
           // Feed this node's own client list into the driver's shared cache so the
           // master can build a mesh-wide view without a separate API call (see
           // getMeshClientList below — replaces the old device_mac: 'default' request,
           // which returned error_code=1 across ~14 models in our field telemetry).
-          if (devicedata.id) {
+          if (devicedata.id && clientPollOk) {
             (this.driver as TplinkDecoDriver).setNodeClientList(settings.hostname, devicedata.id, clientList);
           }
 
@@ -1238,7 +1220,9 @@ class TplinkDecoDevice extends Device {
           }
 
           // Handle client state changes
-          await this.handleClientStateChanges(clientList, decoNodeNames);
+          if (clientPollOk) {
+            await this.handleClientStateChanges(clientList, decoNodeNames);
+          }
 
           // Mesh-wide presence — master only. Previously fetched via a dedicated
           // device_mac: 'default' request, which returned error_code=1 across a
@@ -1248,7 +1232,7 @@ class TplinkDecoDevice extends Device {
           // details). Build the mesh-wide view instead from the per-node client
           // lists every device already fetches for itself above (device_mac: <own
           // MAC>, confirmed working everywhere) — no extra API call needed either way.
-          if (isMaster) {
+          if (isMaster && clientPollOk) {
             const meshClientList = (this.driver as TplinkDecoDriver).getMeshClientList(settings.hostname);
             this.log(`Mesh-wide client snapshot: clients=${meshClientList.length} (merged from ${deviceList.result.device_list.length} node(s))`);
             await this.handleMeshPresence(meshClientList, decoNodeNames);
