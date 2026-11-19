@@ -1,4 +1,7 @@
 {
+  "1.4.85": {
+    "en": "Fixed login failures on many Deco models (X50, X60, XE75, XE75 Pro, M5 and others) where the router crashed or rejected the login because the app split the encrypted login signature into two blocks even though the router's 1024-bit key fits it in one; the block size is now derived from the key size."
+  },
   "1.4.84": {
     "en": "Fixed a crash in the pairing wizard that could occur after a failed login attempt — the device list step would throw a TypeError if the router returned a valid response but without the expected device_list array, causing the pairing screen to freeze instead of showing an error."
   },

@@ -194,14 +194,19 @@ export default class Deco {
       }
 
       const plainSignLen = sign.length;
-      // Encrypt the sign data with RSA, possibly splitting it into two parts
-      if (sign.length > 53) {
-        this.logger.log(`deco.ts: doEncryptedPost: sign plaintext=${plainSignLen}B (>53, split into 2 RSA blocks)`);
-        const first = encryptRsa(sign.substring(0, 53), key);
-        const second = encryptRsa(sign.substring(53), key);
+      // Max PKCS#1v1.5 plaintext per block = key_bytes - 11.
+      // Older code hardcoded 53 (= 64-11, assuming 512-bit RSA), but firmware uses 1024-bit
+      // keys (128 bytes), giving a max of 117 bytes. The login sign is ~84 bytes, which fits
+      // in a single block. Sending 2 blocks (256 bytes) causes a Lua crash on newer firmware.
+      const keyBytes = (key.asymmetricKeyDetails?.modulusLength ?? 512) / 8;
+      const maxBlock = keyBytes - 11;
+      if (sign.length > maxBlock) {
+        this.logger.log(`deco.ts: doEncryptedPost: sign plaintext=${plainSignLen}B (>${maxBlock}, split into 2 RSA blocks)`);
+        const first = encryptRsa(sign.substring(0, maxBlock), key);
+        const second = encryptRsa(sign.substring(maxBlock), key);
         sign = `${first}${second}`;
       } else {
-        this.logger.log(`deco.ts: doEncryptedPost: sign plaintext=${plainSignLen}B (single RSA block)`);
+        this.logger.log(`deco.ts: doEncryptedPost: sign plaintext=${plainSignLen}B (<=${maxBlock}, single RSA block)`);
         sign = encryptRsa(sign, key);
       }
       this.logger.log(`deco.ts: doEncryptedPost: RSA-encrypted sign length=${sign.length}`);
