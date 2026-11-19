@@ -230,7 +230,9 @@ export default class Deco {
       //     form-urlencoded — client.ts flips forceJsonContentType to false on that error.
       // HTTP-only firmware always needs JSON regardless of the flag.
       const encContentType =
-        this.c.forceJsonContentType || !this.c.baseURL.startsWith('https://')
+        this.c.forceTextPlain
+          ? 'text/plain;charset=UTF-8'
+          : this.c.forceJsonContentType || !this.c.baseURL.startsWith('https://')
           ? 'application/json'
           : 'application/x-www-form-urlencoded';
       this.logger.log(`deco.ts: doEncryptedPost: using Content-Type=${encContentType} (baseURL=${this.c.baseURL.substring(0, 8)}…)`);
@@ -277,7 +279,7 @@ export default class Deco {
             // it can retry with a different body format rather than just trying MD5.
             e.isBodyFormatError = true;
             this.logger.error(
-              `deco.ts: doEncryptedPost: HTTP ${e.httpStatus} body decrypted as plain text (not JSON): "${decoded.slice(0, 120)}"`,
+              `deco.ts: doEncryptedPost: HTTP ${e.httpStatus} body decrypted as plain text (not JSON): "${decoded.slice(0, 400)}"`,
             );
           } else {
             this.logger.error('deco.ts: doEncryptedPost: could not decrypt HTTP error body:', decryptErr);

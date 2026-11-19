@@ -18,7 +18,7 @@ export interface ErrorResponse {
 
 export interface LoginAttempt {
   seq: number;
-  contentType: 'urlencoded' | 'json';
+  contentType: 'urlencoded' | 'json' | 'text';
   bodyFormat: 'form' | 'json';
   passwordMode: 'raw' | 'hashed';
   httpStatus: number | null;
@@ -406,7 +406,7 @@ export default class DecoAPIWraper {
   private buildLoginCombos(current: {
     contentType: boolean;
     jsonBody: boolean;
-  }): Array<{ contentType: boolean; jsonBody: boolean; hashed: boolean }> {
+  }): Array<{ contentType: boolean; jsonBody: boolean; hashed: boolean; textPlain?: boolean }> {
     const all = [
       { contentType: false, jsonBody: false },
       { contentType: true, jsonBody: false },
@@ -416,11 +416,15 @@ export default class DecoAPIWraper {
       current,
       ...all.filter((c) => c.contentType !== current.contentType || c.jsonBody !== current.jsonBody),
     ];
-    const combos: Array<{ contentType: boolean; jsonBody: boolean; hashed: boolean }> = [];
+    const combos: Array<{ contentType: boolean; jsonBody: boolean; hashed: boolean; textPlain?: boolean }> = [];
     for (const c of ordered) {
       combos.push({ ...c, hashed: false });
       combos.push({ ...c, hashed: true });
     }
+    // Last resort: form body with text/plain (Deco S7 browser HAR). Only reached
+    // when every other combo failed, so it cannot disturb working routers.
+    combos.push({ contentType: false, jsonBody: false, hashed: false, textPlain: true });
+    combos.push({ contentType: false, jsonBody: false, hashed: true, textPlain: true });
     return combos;
   }
 
@@ -433,11 +437,12 @@ export default class DecoAPIWraper {
    */
   private async attemptLogin(
     password: string,
-    combo: { contentType: boolean; jsonBody: boolean; hashed: boolean },
+    combo: { contentType: boolean; jsonBody: boolean; hashed: boolean; textPlain?: boolean },
     trace: LoginAttempt[],
   ): Promise<void> {
     this.c.forceJsonContentType = combo.contentType;
     this.c.forceJsonBody = combo.jsonBody;
+    this.c.forceTextPlain = !!combo.textPlain;
     const effectivePassword = combo.hashed ? this.hash : password;
 
     // Generate a fresh AES key per attempt — the router's session/password keys
@@ -487,7 +492,7 @@ export default class DecoAPIWraper {
 
     const attempt: LoginAttempt = {
       seq: trace.length + 1,
-      contentType: combo.contentType ? 'json' : 'urlencoded',
+      contentType: combo.textPlain ? 'text' : combo.contentType ? 'json' : 'urlencoded',
       bodyFormat: combo.jsonBody ? 'json' : 'form',
       passwordMode: combo.hashed ? 'hashed' : 'raw',
       httpStatus: null,
@@ -673,6 +678,7 @@ export default class DecoAPIWraper {
     const restoreBaseline = () => {
       this.c.forceJsonContentType = baselineCombo.contentType;
       this.c.forceJsonBody = baselineCombo.jsonBody;
+      this.c.forceTextPlain = false;
     };
 
     for (const combo of combos) {
