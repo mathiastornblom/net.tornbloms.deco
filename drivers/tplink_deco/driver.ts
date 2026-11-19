@@ -421,10 +421,11 @@ class TplinkDecoDriver extends Driver {
           try {
             await this.sharedAuthenticate(hostname, password, this.makeLogger());
             this.log('Successfully connected to TP-Link Deco');
-            // Navigation to list_devices is handled declaratively by this
-            // step's "navigation": { "next": "list_devices" } in
-            // driver.compose.json — the standard template advances there
-            // automatically on a truthy return, no explicit showView() needed.
+            // No declarative navigation.next on this step: that renders a rogue
+            // "Continue" button next to "Log in" which skips authentication
+            // (v1.4.51 removed it, v1.4.73 re-added it by mistake). The
+            // built-in login_credentials template advances to the next view in
+            // array order (list_devices) by itself on a truthy return.
             return true;
           } catch (error: any) {
             const msg: string = error?.message ?? '';

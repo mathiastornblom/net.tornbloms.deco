@@ -415,5 +415,8 @@
   },
   "1.4.77": {
     "en": "Fixed devices sometimes staying non-functional (no clients, no polling) on every restart, not just right after pairing, on some setups — the fix in the previous release only waited 6 seconds before giving up, which wasn't always enough. It now waits up to 30 seconds, and does so without blocking the app's own startup — a device that's slow to read back its settings can no longer risk the whole app failing to start in time."
+  },
+  "1.4.88": {
+    "en": "Fixed login failing on some routers (e.g. XE75 Pro on 192.168.68.1): every encrypted request carried one extra block of padding that strict firmware rejects. Requests now match what the router's own web page sends. Also removed the stray \"Continue\" button next to \"Log in\" on the pairing screen; pairing now continues automatically after a successful login."
   }
 }

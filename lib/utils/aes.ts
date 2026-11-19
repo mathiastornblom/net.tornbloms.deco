@@ -39,6 +39,11 @@ export function AES128Encrypt(plaintext: string, key: AESKey): string {
     // Apply PKCS7 padding to the plaintext
     const bPlaintext = pkcs7Padding(Buffer.from(plaintext), 16);
     const cipher = crypto.createCipheriv('aes-128-cbc', key.key, key.iv);
+    // We already padded by hand above; Node's default auto-padding would add a
+    // SECOND full block of padding (found 2026-11 by comparing a browser HAR:
+    // 408 base64 chars vs our 428). Strict firmware reads the extra 16 bytes as
+    // trailing garbage after the JSON.
+    cipher.setAutoPadding(false);
     const encrypted = Buffer.concat([
       cipher.update(bPlaintext),
       cipher.final(),
