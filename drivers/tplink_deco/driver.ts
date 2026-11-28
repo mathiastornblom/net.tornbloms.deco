@@ -295,6 +295,19 @@ class TplinkDecoDriver extends Driver {
       'client',
       async (query) => this.buildMeshClientAutocomplete(query),
     );
+
+    // True once a client has been out of the mesh for at least N minutes. Lets a
+    // presence Flow ignore the 1–4 minute drop-outs some phones cause while idle.
+    const clientAwayForMinutes = this.homey.flow.getConditionCard('client_away_for_minutes');
+    clientAwayForMinutes.registerRunListener(async (args) => {
+      const tracked = this.getMasterDevice()?.meshTrackedClients?.[args.client.mac];
+      if (!tracked || tracked.online === true) return false;
+      return Date.now() - (tracked.lastSeen || 0) >= Number(args.minutes) * 60 * 1000;
+    });
+    clientAwayForMinutes.registerArgumentAutocompleteListener(
+      'client',
+      async (query) => this.buildMeshClientAutocomplete(query),
+    );
   }
 
   /**

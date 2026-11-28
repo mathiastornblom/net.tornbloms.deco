@@ -1,4 +1,7 @@
 {
+  "1.4.89": {
+    "en": "New Flow condition \"client has been away from the Deco Mesh for at least N minutes\", to ignore the brief drop-outs some phones cause. Widgets are more robust and escape client names. Fixed devices never logging in again (zero clients, misreported as a satellite IP) when the router session token was missing. Reduced load on the main Deco: identical requests from several paired units are now shared instead of sent once per unit, which fixes timeouts on larger meshes."
+  },
   "1.4.87": {
     "en": "Fixed client presence detection (offline clients no longer count as present, failed polls no longer count as everyone leaving, stale node data is dropped). Login now also tries a text/plain request format as a last resort for firmware that needs it."
   },

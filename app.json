@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "net.tornbloms.deco",
-  "version": "1.4.88",
+  "version": "1.4.89",
   "compatibility": ">=12.3.0",
   "sdk": 3,
   "platforms": [
@@ -1848,6 +1848,112 @@
       }
     ],
     "conditions": [
+      {
+        "title": {
+          "en": "client has been away for at least some minutes",
+          "nl": "klant is al minstens enkele minuten weg",
+          "da": "klient har været væk i mindst nogle minutter",
+          "de": "Kunde ist seit mindestens einigen Minuten abwesend",
+          "es": "el cliente lleva ausente al menos unos minutos",
+          "fr": "le client est absent depuis au moins quelques minutes",
+          "it": "il cliente è assente da almeno alcuni minuti",
+          "no": "klienten har vært borte i minst noen minutter",
+          "sv": "klienten har varit borta i minst några minuter",
+          "pl": "klient jest nieobecny od co najmniej kilku minut",
+          "ru": "клиент отсутствует не менее нескольких минут",
+          "ko": "클라이언트가 최소 몇 분 동안 부재 중임",
+          "ar": "العميل غائب منذ بضع دقائق على الأقل"
+        },
+        "titleFormatted": {
+          "en": "[[client]] has been away from the Deco Mesh for at least [[minutes]] minutes",
+          "nl": "[[client]] is al minstens [[minutes]] minuten weg uit de Deco Mesh",
+          "da": "[[client]] har været væk fra Deco Mesh i mindst [[minutes]] minutter",
+          "de": "[[client]] ist seit mindestens [[minutes]] Minuten nicht im Deco Mesh",
+          "es": "[[client]] lleva ausente de la Deco Mesh al menos [[minutes]] minutos",
+          "fr": "[[client]] est absent du Deco Mesh depuis au moins [[minutes]] minutes",
+          "it": "[[client]] è assente dalla Deco Mesh da almeno [[minutes]] minuti",
+          "no": "[[client]] har vært borte fra Deco Mesh i minst [[minutes]] minutter",
+          "sv": "[[client]] har varit borta från Deco Mesh i minst [[minutes]] minuter",
+          "pl": "[[client]] jest poza siecią Deco Mesh od co najmniej [[minutes]] min",
+          "ru": "[[client]] отсутствует в Deco Mesh не менее [[minutes]] мин.",
+          "ko": "[[client]]가 Deco Mesh에서 최소 [[minutes]]분 동안 벗어나 있음",
+          "ar": "[[client]] خارج شبكة Deco Mesh منذ [[minutes]] دقيقة على الأقل"
+        },
+        "hint": {
+          "en": "True if the client is not in the mesh and was last seen at least this many minutes ago. Use it to ignore brief drop-outs, e.g. phones that briefly leave and rejoin.",
+          "nl": "True if the client is not in the mesh and was last seen at least this many minutes ago. Use it to ignore brief drop-outs, e.g. phones that briefly leave and rejoin.",
+          "da": "True if the client is not in the mesh and was last seen at least this many minutes ago. Use it to ignore brief drop-outs, e.g. phones that briefly leave and rejoin.",
+          "de": "True if the client is not in the mesh and was last seen at least this many minutes ago. Use it to ignore brief drop-outs, e.g. phones that briefly leave and rejoin.",
+          "es": "True if the client is not in the mesh and was last seen at least this many minutes ago. Use it to ignore brief drop-outs, e.g. phones that briefly leave and rejoin.",
+          "fr": "True if the client is not in the mesh and was last seen at least this many minutes ago. Use it to ignore brief drop-outs, e.g. phones that briefly leave and rejoin.",
+          "it": "True if the client is not in the mesh and was last seen at least this many minutes ago. Use it to ignore brief drop-outs, e.g. phones that briefly leave and rejoin.",
+          "no": "True if the client is not in the mesh and was last seen at least this many minutes ago. Use it to ignore brief drop-outs, e.g. phones that briefly leave and rejoin.",
+          "sv": "True if the client is not in the mesh and was last seen at least this many minutes ago. Use it to ignore brief drop-outs, e.g. phones that briefly leave and rejoin.",
+          "pl": "True if the client is not in the mesh and was last seen at least this many minutes ago. Use it to ignore brief drop-outs, e.g. phones that briefly leave and rejoin.",
+          "ru": "True if the client is not in the mesh and was last seen at least this many minutes ago. Use it to ignore brief drop-outs, e.g. phones that briefly leave and rejoin.",
+          "ko": "True if the client is not in the mesh and was last seen at least this many minutes ago. Use it to ignore brief drop-outs, e.g. phones that briefly leave and rejoin.",
+          "ar": "True if the client is not in the mesh and was last seen at least this many minutes ago. Use it to ignore brief drop-outs, e.g. phones that briefly leave and rejoin."
+        },
+        "args": [
+          {
+            "type": "autocomplete",
+            "title": {
+              "en": "client",
+              "nl": "klant",
+              "da": "klient",
+              "de": "Kunde",
+              "es": "cliente",
+              "fr": "client",
+              "it": "cliente",
+              "no": "klient",
+              "sv": "klient",
+              "pl": "klient",
+              "ru": "клиент",
+              "ko": "클라이언트",
+              "ar": "عميل"
+            },
+            "name": "client",
+            "placeholder": {
+              "en": "client",
+              "nl": "klant",
+              "da": "klient",
+              "de": "Kunde",
+              "es": "cliente",
+              "fr": "client",
+              "it": "cliente",
+              "no": "klient",
+              "sv": "klient",
+              "pl": "klient",
+              "ru": "клиент",
+              "ko": "클라이언트",
+              "ar": "عميل"
+            }
+          },
+          {
+            "type": "number",
+            "name": "minutes",
+            "min": 1,
+            "max": 1440,
+            "step": 1,
+            "placeholder": {
+              "en": "minutes",
+              "nl": "minuten",
+              "da": "minutter",
+              "de": "Minuten",
+              "es": "minutos",
+              "fr": "minutes",
+              "it": "minuti",
+              "no": "minutter",
+              "sv": "minuter",
+              "pl": "minuty",
+              "ru": "минуты",
+              "ko": "분",
+              "ar": "دقائق"
+            }
+          }
+        ],
+        "id": "client_away_for_minutes"
+      },
       {
         "title": {
           "en": "client is online",

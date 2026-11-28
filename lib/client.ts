@@ -1320,11 +1320,52 @@ export default class DecoAPIWraper {
   }
 
   // Public method to send a custom request to a specific endpoint
+  // Read-request coalescing. Every paired node shares this client, and each one
+  // asks the master for the same data (device_list with an identical body) on
+  // every poll. On a 4+ node mesh that meant a device_list request every couple
+  // of seconds, and diagnostics showed the master timing out under the load.
+  // Identical requests now share one in-flight call, and a successful answer is
+  // reused for a few seconds. The key includes the session token, so a re-login
+  // never serves data fetched under the previous session.
+  private static readonly READ_CACHE_TTL_MS = 5000;
+  private readCache = new Map<string, { at: number; value: any }>();
+  private readInFlight = new Map<string, Promise<any>>();
+
   async custom(
     path: string,
     params: EndpointArgs,
     body: Buffer,
     silent: boolean = false,
+  ): Promise<any | ErrorResponse> {
+    const key = `${this.stok}|${path}|${JSON.stringify(params)}|${body.toString()}`;
+    const cached = this.readCache.get(key);
+    if (cached && Date.now() - cached.at < DecoAPIWraper.READ_CACHE_TTL_MS) {
+      return cached.value;
+    }
+    const pending = this.readInFlight.get(key);
+    if (pending) return pending;
+
+    const request = this.customUncached(path, params, body, silent)
+      .then((value) => {
+        if (value && value.error_code === 0) {
+          this.readCache.set(key, { at: Date.now(), value });
+          // Keep the map bounded: drop anything already expired.
+          for (const [k, v] of this.readCache) {
+            if (Date.now() - v.at >= DecoAPIWraper.READ_CACHE_TTL_MS) this.readCache.delete(k);
+          }
+        }
+        return value;
+      })
+      .finally(() => this.readInFlight.delete(key));
+    this.readInFlight.set(key, request);
+    return request;
+  }
+
+  private async customUncached(
+    path: string,
+    params: EndpointArgs,
+    body: Buffer,
+    silent: boolean,
   ): Promise<any | ErrorResponse> {
     // this.logger.log('client.ts: ' + `Sending custom request to path: ${path}`);
     const decoInstance = new Deco(

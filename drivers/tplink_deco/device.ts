@@ -893,6 +893,21 @@ class TplinkDecoDevice extends Device {
       // skip re-auth entirely — this is a misconfiguration, not an expired session.
       // Triggering re-auth here would cause all such satellites to hammer the router
       // simultaneously, burning through the lockout budget (auth storm → -5002 cascade).
+      // An empty decrypt is only "endpoint not supported" when we actually hold a
+      // session. With no stok at all the request went out as `;stok=/admin/...`,
+      // and the router's empty answer just means "not logged in". A diagnostic
+      // from three X50s (fw 1.11.1) showed exactly that: every poll sent an empty
+      // stok, every answer was read as "satellite IP", and since that branch
+      // returns without re-authenticating, the app never logged in again — zero
+      // clients forever on a correctly configured master. reAuthenticate() is
+      // still subject to the backoff, so this cannot turn into an auth storm.
+      if (deviceList.error_code === ENDPOINT_NOT_SUPPORTED_CODE && !this.api?.stok) {
+        this.log('device_list returned empty with no session token — logging in');
+        this.connected = false;
+        await this.reAuthenticate();
+        return;
+      }
+
       if (deviceList.error_code === ENDPOINT_NOT_SUPPORTED_CODE) {
         this.error(
           `device_list returned "endpoint not supported" for ${settings.hostname} — ` +
