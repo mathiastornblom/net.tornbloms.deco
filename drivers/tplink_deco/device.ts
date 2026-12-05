@@ -131,6 +131,8 @@ class TplinkDecoDevice extends Device {
   // Guards against overlapping poll cycles — see updateDeviceMetrics().
   private pollInFlight = false;
 
+  private speedTestProbed = false;
+
   private reAuthFailures = 0;
   private reAuthBlockedUntil = 0;
 
@@ -1042,6 +1044,7 @@ class TplinkDecoDevice extends Device {
           // Fetch performance metrics — only available on master node
           let resultCpuUsage = 0;
           let resultMemUsage = 0;
+          let usagePollOk = true;
           if (isMaster) {
             const performance = await this.safeApiCall(
               () =>
@@ -1056,10 +1059,14 @@ class TplinkDecoDevice extends Device {
               },
               'Performance Metrics',
             );
-            resultCpuUsage = Math.round(Number(performance?.result?.cpu_usage ?? 0) * 100);
-            resultMemUsage = Math.round(Number(performance?.result?.mem_usage ?? 0) * 100);
-            await this.updateCapability('measure_cpu_usage', resultCpuUsage);
-            await this.updateCapability('measure_mem_usage', resultMemUsage);
+            // A failed poll is not 0 % load — keep the last known values.
+            usagePollOk = performance?.error_code === 0;
+            if (usagePollOk) {
+              resultCpuUsage = Math.round(Number(performance?.result?.cpu_usage ?? 0) * 100);
+              resultMemUsage = Math.round(Number(performance?.result?.mem_usage ?? 0) * 100);
+              await this.updateCapability('measure_cpu_usage', resultCpuUsage);
+              await this.updateCapability('measure_mem_usage', resultMemUsage);
+            }
           }
 
           // Fetch WAN IP address
@@ -1102,7 +1109,9 @@ class TplinkDecoDevice extends Device {
             // Extract WAN IP address
             const wanIpAddress = wanResponse?.result?.wan?.ip_info?.ip ?? '';
             // Update capability with WAN IP address
-            await this.updateCapability('wan_ipv4_ipaddr', wanIpAddress);
+            if (wanResponse?.error_code === 0) {
+              await this.updateCapability('wan_ipv4_ipaddr', wanIpAddress);
+            }
           }
           // Fetch Internet status — only available on master node
           if (isMaster) {
@@ -1217,12 +1226,16 @@ class TplinkDecoDevice extends Device {
             (this.driver as TplinkDecoDriver).setNodeClientList(settings.hostname, devicedata.id, clientList);
           }
 
-          const clientNames = clientList
-            .map((client) => (this.driver as TplinkDecoDriver).decodeNickname(client.name))
-            .join(', ');
-          await this.setSettings({ clients: clientNames });
-          // Update capability with the number of connected clients
-          await this.updateCapability('connected_clients', clientList.length);
+          // A failed poll is not "zero clients" — keep the last known names and
+          // count. Writing them anyway showed every timeout as 0 clients.
+          if (clientPollOk) {
+            const clientNames = clientList
+              .map((client) => (this.driver as TplinkDecoDriver).decodeNickname(client.name))
+              .join(', ');
+            await this.setSettings({ clients: clientNames });
+            // Update capability with the number of connected clients
+            await this.updateCapability('connected_clients', clientList.length);
+          }
 
           // Build a MAC → friendly-name map for the Deco nodes so the
           // client_node_changed token shows a human-readable name.
@@ -1253,33 +1266,40 @@ class TplinkDecoDevice extends Device {
             await this.handleMeshPresence(meshClientList, decoNodeNames);
           }
 
-          // Calculate total download and upload speeds
-          const { totalDownKiloBytesPerSecond, totalUpKiloBytesPerSecond } =
-            clientList.reduce(
-              (totals, client) => {
-                totals.totalDownKiloBytesPerSecond += client.down_speed ?? 0;
-                totals.totalUpKiloBytesPerSecond += client.up_speed ?? 0;
-                return totals;
-              },
-              { totalDownKiloBytesPerSecond: 0, totalUpKiloBytesPerSecond: 0 },
-            );
+          // Same rule for traffic: only a successful poll may change it.
+          if (clientPollOk) {
+            // Calculate total download and upload speeds
+            const { totalDownKiloBytesPerSecond, totalUpKiloBytesPerSecond } =
+              clientList.reduce(
+                (totals, client) => {
+                  totals.totalDownKiloBytesPerSecond += client.down_speed ?? 0;
+                  totals.totalUpKiloBytesPerSecond += client.up_speed ?? 0;
+                  return totals;
+                },
+                { totalDownKiloBytesPerSecond: 0, totalUpKiloBytesPerSecond: 0 },
+              );
 
-          // Update capabilities with total download and upload speeds
-          await this.updateCapability(
-            'measure_down_kilo_bytes_per_second',
-            totalDownKiloBytesPerSecond,
-          );
-          await this.updateCapability(
-            'measure_up_kilo_bytes_per_second',
-            totalUpKiloBytesPerSecond,
-          );
+            // Update capabilities with total download and upload speeds
+            await this.updateCapability(
+              'measure_down_kilo_bytes_per_second',
+              totalDownKiloBytesPerSecond,
+            );
+            await this.updateCapability(
+              'measure_up_kilo_bytes_per_second',
+              totalUpKiloBytesPerSecond,
+            );
+          }
 
           // Trigger flow cards if CPU or memory usage has changed
-          await this.triggerUsageFlowCards(
-            resultCpuUsage,
-            resultMemUsage,
-            settings.hostname,
-          );
+          if (usagePollOk) {
+            await this.triggerUsageFlowCards(
+              resultCpuUsage,
+              resultMemUsage,
+              settings.hostname,
+            );
+          }
+
+          if (isMaster) await this.probeSpeedTest();
 
           // LTE data usage — auto-detected: capabilities are added/removed based on API response
           await this.updateLteMetrics((device as any).imei as string | undefined);
@@ -1335,6 +1355,28 @@ class TplinkDecoDevice extends Device {
         }`,
         err,
       );
+    }
+  }
+
+  /**
+   * Read-only speed test probe, run once per app start on the master.
+   *
+   * Groundwork for a speed test Flow action: the field names, units and status
+   * values of these forms are undocumented and unverified across firmware, so
+   * the raw replies are logged for diagnostic reports. Only `read` is sent —
+   * never `write` (starts a test), `stop` or `clear` (wipes history). Failures
+   * are expected on some models and must not affect polling or the session.
+   */
+  private async probeSpeedTest(): Promise<void> {
+    if (this.speedTestProbed) return;
+    this.speedTestProbed = true;
+    for (const form of ['speedtest', 'speedinfo', 'get_server']) {
+      try {
+        const reply = await this.api.custom('/admin/device', { form }, this.readBody, true);
+        this.log(`speedtest probe: ${form} → ${JSON.stringify(reply).slice(0, 2000)}`);
+      } catch (e: any) {
+        this.log(`speedtest probe: ${form} failed: ${e?.message ?? e}`);
+      }
     }
   }
 
