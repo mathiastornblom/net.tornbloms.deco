@@ -424,5 +424,8 @@
   },
   "1.4.90": {
     "en": "Failed polls no longer show as 0 clients, 0 traffic, 0 % CPU or an empty WAN address; the last values are kept. Adds speed test diagnostics logging in preparation for speed test support."
+  },
+  "1.4.91": {
+    "en": "Devices log in again by themselves when the router stops accepting the session, instead of going silent until the app is restarted. A device set up with the wrong Deco address now switches to the address of a working Deco in the same mesh. Client lists are now requested one device at a time and given more time, which fixes timeouts on busy meshes."
   }
 }

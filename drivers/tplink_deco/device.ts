@@ -90,6 +90,9 @@ export interface MeshTrackedClient extends TrackedClient {
   missedPolls: number; // consecutive master polls without seeing this client anywhere in the mesh
 }
 
+// How recent a sibling's device list must be to vouch for its address.
+const MESH_VIEW_MAX_AGE_MS = 10 * 60 * 1000;
+
 /**
  * Class representing a TP-Link Deco Device in Homey.
  * Manages initialization, settings updates, and device-specific actions.
@@ -135,6 +138,14 @@ class TplinkDecoDevice extends Device {
 
   private reAuthFailures = 0;
   private reAuthBlockedUntil = 0;
+
+  // Empty device_list replies in a row, and when they last caused a re-login.
+  private emptyReplies = 0;
+  private lastEmptyReloginAt = 0;
+
+  // Nodes listed by this device's last successful device_list. Public so a
+  // sibling that cannot reach the mesh can borrow this device's address.
+  meshView: { macs: string[]; at: number } | null = null;
 
   // Persistent client history — all clients seen in the last 30 days.
   // Keyed by MAC address. Public so driver.ts can use it for autocomplete.
@@ -675,6 +686,46 @@ class TplinkDecoDevice extends Device {
   }
 
   /**
+   * Moves a device that cannot get data on its own address to the address of a
+   * sibling that can, provided the sibling's device list contains this node.
+   * Working devices are never moved.
+   *
+   * Seen in the field: three satellites configured with their own IPs, every
+   * login refused, while the master worked. They could not correct themselves
+   * because the mesh data is only readable after a successful request.
+   */
+  private async adoptWorkingMeshAddress(): Promise<boolean> {
+    try {
+      const ownId = this.getData().id;
+      const current = this.getSettings().hostname;
+      const sibling = (this.driver.getDevices() as TplinkDecoDevice[]).find((d) => d !== this
+        && d.meshView !== null
+        && Date.now() - d.meshView.at < MESH_VIEW_MAX_AGE_MS
+        && d.meshView.macs.includes(ownId)
+        && Boolean(d.getSettings().hostname)
+        && d.getSettings().hostname !== current);
+      if (!sibling) return false;
+
+      const { hostname, password } = sibling.getSettings();
+      this.log('Using the address of a working Deco in the same mesh instead of the configured one');
+      await this.setSettings({ hostname, password });
+      await this.setStoreValue('password', password);
+      // setSettings() from the app does not call onSettings(), so switch here.
+      this.api = (this.driver as TplinkDecoDriver).getOrCreateSharedApi(hostname, this.makeLogger());
+      this.connected = Boolean(this.api.stok);
+      this.reAuthFailures = 0;
+      this.reAuthBlockedUntil = 0;
+      this.emptyReplies = 0;
+      if (this.connected) await this.markAvailable();
+      else await this.reAuthenticate();
+      return true;
+    } catch (e) {
+      this.error('Failed to switch to a working mesh address', e);
+      return false;
+    }
+  }
+
+  /**
    * Brings the capability set in line with this node's role.
    *
    * Slave-only capabilities (signal strength, backhaul) are meaningless on the
@@ -837,6 +888,11 @@ class TplinkDecoDevice extends Device {
       // the poll timer kept firing at full rate against a client that had no
       // key. Skip the whole cycle instead of generating a round of guaranteed
       // failures (and load on a router that is already struggling) every tick.
+      // A sibling with a working connection is checked first, so a device with
+      // a bad address does not have to sit out its backoff before moving.
+      if (!this.connected && await this.adoptWorkingMeshAddress()) {
+        return;
+      }
       if (!this.connected && Date.now() < this.reAuthBlockedUntil) {
         return;
       }
@@ -895,22 +951,34 @@ class TplinkDecoDevice extends Device {
       // skip re-auth entirely — this is a misconfiguration, not an expired session.
       // Triggering re-auth here would cause all such satellites to hammer the router
       // simultaneously, burning through the lockout budget (auth storm → -5002 cascade).
-      // An empty decrypt is only "endpoint not supported" when we actually hold a
-      // session. With no stok at all the request went out as `;stok=/admin/...`,
-      // and the router's empty answer just means "not logged in". A diagnostic
-      // from three X50s (fw 1.11.1) showed exactly that: every poll sent an empty
-      // stok, every answer was read as "satellite IP", and since that branch
-      // returns without re-authenticating, the app never logged in again — zero
-      // clients forever on a correctly configured master. reAuthenticate() is
-      // still subject to the backoff, so this cannot turn into an auth storm.
-      if (deviceList.error_code === ENDPOINT_NOT_SUPPORTED_CODE && !this.api?.stok) {
-        this.log('device_list returned empty with no session token — logging in');
-        this.connected = false;
-        await this.reAuthenticate();
-        return;
-      }
-
+      // An empty reply has three causes: the address is a satellite's own IP,
+      // there is no session token, or the token we hold is no longer accepted.
+      // The router answers all three identically.
       if (deviceList.error_code === ENDPOINT_NOT_SUPPORTED_CODE) {
+        if (await this.adoptWorkingMeshAddress()) return;
+
+        // With no stok the request went out as `;stok=/admin/...`, so this
+        // just means "not logged in". reAuthenticate() applies the backoff.
+        if (!this.api?.stok) {
+          this.log('device_list returned empty with no session token — logging in');
+          this.connected = false;
+          await this.reAuthenticate();
+          return;
+        }
+
+        // With a token, it may have expired or been taken over by another
+        // login. Log in again after two empty replies, but no more often than
+        // every 10 minutes while that doesn't help, so a satellite address
+        // cannot turn into a login storm.
+        this.emptyReplies += 1;
+        if (this.emptyReplies >= 2 && Date.now() - this.lastEmptyReloginAt >= REAUTH_BACKOFF_MAX_MS) {
+          this.log('device_list keeps returning empty — the session may have expired, logging in again');
+          this.emptyReplies = 0;
+          this.lastEmptyReloginAt = Date.now();
+          await this.reAuthenticate();
+          return;
+        }
+
         this.error(
           `device_list returned "endpoint not supported" for ${settings.hostname} — ` +
           `this device may be configured with a satellite IP instead of the master IP. ` +
@@ -925,6 +993,13 @@ class TplinkDecoDevice extends Device {
         await this.reAuthenticate();
         return;
       }
+
+      this.emptyReplies = 0;
+      this.lastEmptyReloginAt = 0;
+      this.meshView = {
+        macs: deviceList.result.device_list.map((d) => d.mac),
+        at: Date.now(),
+      };
 
       if (deviceList.result.device_list.length > 0) {
         // Keep this device pointed at whichever node is currently master, and

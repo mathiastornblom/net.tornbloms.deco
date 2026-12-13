@@ -1330,6 +1330,9 @@ export default class DecoAPIWraper {
   private static readonly READ_CACHE_TTL_MS = 5000;
   private readCache = new Map<string, { at: number; value: any }>();
   private readInFlight = new Map<string, Promise<any>>();
+  // Each node asks for its own client list. Sent all at once they slow each
+  // other down on the master and time out, so they are sent one at a time.
+  private clientListQueue: Promise<unknown> = Promise.resolve();
 
   async custom(
     path: string,
@@ -1345,7 +1348,15 @@ export default class DecoAPIWraper {
     const pending = this.readInFlight.get(key);
     if (pending) return pending;
 
-    const request = this.customUncached(path, params, body, silent)
+    const send = () => this.customUncached(path, params, body, silent);
+    let response: Promise<any>;
+    if (params.form === 'client_list') {
+      response = this.clientListQueue.then(send, send);
+      this.clientListQueue = response.catch(() => undefined);
+    } else {
+      response = send();
+    }
+    const request = response
       .then((value) => {
         if (value && value.error_code === 0) {
           this.readCache.set(key, { at: Date.now(), value });

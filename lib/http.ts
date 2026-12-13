@@ -13,6 +13,8 @@ export interface AppLogger {
   error: (...args: any[]) => void;
 }
 
+const CLIENT_LIST_TIMEOUT_MS = 30000;
+
 const consoleLogger: AppLogger = { log: console.log, error: console.error };
 
 /**
@@ -86,8 +88,14 @@ export class HttpClient {
     for (let attempt = 0; attempt < 2; attempt++) {
       const urlStr = `${this.baseURL}${config.url}${paramStr}`;
 
+      // Client lists are large and slow on busy meshes: field reports show
+      // 8-12s for a successful reply, too close to the normal limit.
+      const timeout = config.params.form === 'client_list'
+        ? Math.max(this.timeout, CLIENT_LIST_TIMEOUT_MS)
+        : this.timeout;
+
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeout);
+      const timer = setTimeout(() => controller.abort(), timeout);
 
       // Backstop: undici's fetch has been observed not honoring AbortController
       // during the DNS-resolution/connect phase (a known Node 22 quirk — see
@@ -99,7 +107,7 @@ export class HttpClient {
       // the abort-based one so a hang is bounded no matter what fetch does.
       let hardTimer: NodeJS.Timeout;
       const hardTimeout = new Promise<never>((_, reject) => {
-        hardTimer = setTimeout(() => reject(Object.assign(new Error('ETIMEDOUT'), { name: 'AbortError' })), this.timeout + 2000);
+        hardTimer = setTimeout(() => reject(Object.assign(new Error('ETIMEDOUT'), { name: 'AbortError' })), timeout + 2000);
       });
 
       let response: Response;
