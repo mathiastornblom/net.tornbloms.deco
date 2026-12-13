@@ -1,3 +1,4 @@
+import os from 'os';
 import crypto, { KeyObject } from 'crypto';
 import dns from 'dns/promises';
 import Deco from './deco';
@@ -317,6 +318,16 @@ const HTTP_TIMEOUT_MS = 15000;
 // everyone else while we find out whether it helps.
 const LOGIN_POST_DELAY_MS = 700;
 
+/** True for private, link-local and loopback IPv4, or anything on one of Homey's own subnets. */
+function isLocalAddress(address: string): boolean {
+  const toInt = (ip: string) => ip.split('.').reduce((n, part) => n * 256 + Number(part), 0);
+  const inRange = (ip: string, base: string, bits: number) => Math.floor(toInt(ip) / 2 ** (32 - bits)) === Math.floor(toInt(base) / 2 ** (32 - bits));
+  const ranges: Array<[string, number]> = [['10.0.0.0', 8], ['172.16.0.0', 12], ['192.168.0.0', 16], ['169.254.0.0', 16], ['100.64.0.0', 10], ['127.0.0.0', 8]];
+  if (ranges.some(([base, bits]) => inRange(address, base, bits))) return true;
+  return Object.values(os.networkInterfaces()).some((list) => (list ?? []).some((i) => i.family === 'IPv4' && !i.internal
+    && inRange(address, i.address, Number(i.cidr?.split('/')[1] ?? 32))));
+}
+
 const consoleLogger: AppLogger = { log: console.log, error: console.error };
 
 // Main Client class to interact with the API
@@ -456,6 +467,9 @@ export default class DecoAPIWraper {
       passwordKey = await this.decoInstance!.getPasswordKey();
     } catch (e: any) {
       this.logger.error('client.ts: attemptLogin: network error fetching password key:', e);
+      if (e?.httpStatus === 401) {
+        throw Object.assign(new Error(`NETWORK: The Deco at ${this.host} answered but refused the login request (HTTP 401). Please send a diagnostic report from this app.`), { cause: e, loginTrace: trace });
+      }
       // Attach the trace here too. Every NETWORK: error in the diagnostic logs
       // we have arrived with `loginTrace: []`, because these throws predate the
       // caller's attach step — so the one field meant to tell us what had
@@ -486,6 +500,14 @@ export default class DecoAPIWraper {
 
     this.rsa = sessionKey;
     this.sequence = sequence;
+
+    // A router that only accepted its keys as text/plain gets the login that way too.
+    if (this.c.requiresTextPlain) {
+      combo = { ...combo, contentType: false, jsonBody: false, textPlain: true };
+      this.c.forceJsonContentType = false;
+      this.c.forceJsonBody = false;
+      this.c.forceTextPlain = true;
+    }
 
     const loginReq: LoginRequest = { params: { password: encryptedPassword }, operation: 'login' };
     const args = new EndpointArgs('login');
@@ -612,12 +634,19 @@ export default class DecoAPIWraper {
     // link-local IPv6 address causes redirect issues. Always use the IPv4 address.
     try {
       const { address } = await dns.lookup(this.host, { family: 4 });
+      // Never send a login to a server on the internet. A field report showed
+      // "tp-linkdeco.net" (with a hyphen) typed as the address; it belongs to
+      // someone else, and the app tried to log in there.
+      if (!isLocalAddress(address)) {
+        throw new Error(`NETWORK: ${this.host} is not an address on your local network. Use the IP address of your main Deco, or tplinkdeco.net.`);
+      }
       if (address !== this.host) {
         this.logger.log(`client.ts: authenticate: resolved ${this.host} → ${address} (IPv4 forced)`);
         this.host = address;
         this.c = new HttpClient(`http://${address}/cgi-bin/luci/`, HTTP_TIMEOUT_MS, this.logger);
       }
     } catch (e: any) {
+      if (e?.message?.startsWith('NETWORK:')) throw e;
       this.logger.log(`client.ts: authenticate: IPv4 DNS lookup failed for ${this.host} — using hostname as-is: ${e.message}`);
     }
 
@@ -682,6 +711,8 @@ export default class DecoAPIWraper {
     };
 
     for (const combo of combos) {
+      // Once the router has proved it wants text/plain, the other formats would only spend login attempts.
+      if (this.c.requiresTextPlain && _trace.length > 0 && !(combo.textPlain && combo.hashed)) continue;
       if (Date.now() > deadline) {
         this.logger.error('client.ts: authenticate: stopping combo attempts — over time budget, router is responding too slowly.');
         restoreBaseline();

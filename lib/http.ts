@@ -51,6 +51,8 @@ export class HttpClient {
   public forceJsonContentType: boolean = true;
   /** Login-only probe: send form body with Content-Type text/plain;charset=UTF-8 (seen in a Deco S7 browser HAR). */
   public forceTextPlain: boolean = false;
+  /** Set once the router has answered HTTP 401 to a key request and accepted it as text/plain (Deco S7). */
+  public requiresTextPlain: boolean = false;
   /**
    * When true, doEncryptedPost sends the body as JSON {"sign":"...","data":"..."}
    * instead of the default URL-encoded form "sign=...&data=...". Required by
