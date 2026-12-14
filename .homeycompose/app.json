@@ -1,6 +1,6 @@
 {
   "id": "net.tornbloms.deco",
-  "version": "1.4.93",
+  "version": "1.4.94",
   "compatibility": ">=12.3.0",
   "sdk": 3,
   "platforms": [

@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { Device } from 'homey';
+import { maskPrivate, maskImei } from '../../lib/utils/mask';
 import decoapiwrapper, { AppLogger } from '../../lib/client';
 import { ENDPOINT_NOT_SUPPORTED_CODE } from '../../lib/deco';
 // Type-only import to access the driver's shared-auth methods without a circular dep
@@ -68,7 +69,8 @@ function redactSecrets(value: any): any {
   if (value && typeof value === 'object') {
     const out: Record<string, any> = {};
     for (const [key, v] of Object.entries(value)) {
-      out[key] = /password|passwd|secret|token/i.test(key) ? '[redacted]' : redactSecrets(v);
+      if (/imei/i.test(key) && v) out[key] = maskImei(v);
+      else out[key] = /password|passwd|secret|token/i.test(key) ? '[redacted]' : redactSecrets(v);
     }
     return out;
   }
@@ -135,6 +137,7 @@ class TplinkDecoDevice extends Device {
   private pollInFlight = false;
 
   private speedTestProbed = false;
+  private internetProbed = false;
 
   private reAuthFailures = 0;
   private reAuthBlockedUntil = 0;
@@ -1375,6 +1378,7 @@ class TplinkDecoDevice extends Device {
           }
 
           if (isMaster) await this.probeSpeedTest();
+          if (isMaster) await this.probeInternetBackup(device);
 
           // LTE data usage — auto-detected: capabilities are added/removed based on API response
           await this.updateLteMetrics((device as any).imei as string | undefined);
@@ -1430,6 +1434,34 @@ class TplinkDecoDevice extends Device {
         }`,
         err,
       );
+    }
+  }
+
+  /**
+   * Read-only probe of how the router describes its internet connection, run
+   * once per app start on the master.
+   *
+   * Groundwork for showing whether a cellular model is on its wired or its
+   * mobile backup connection: which form and field say so is unknown, and most
+   * of the form names below are guesses. Restarting the app while on backup
+   * gives a second sample to compare. Addresses and identifiers are masked.
+   */
+  private async probeInternetBackup(node: unknown): Promise<void> {
+    if (this.internetProbed) return;
+    this.internetProbed = true;
+    this.log(`internet probe: device → ${JSON.stringify(maskPrivate(node)).slice(0, 2000)}`);
+    const forms = [
+      'internet', 'wan_ipv4',
+      'lte_intf_cfg', 'lte_link_cfg', '5g_intf_cfg', '5g_link_cfg', 'nr_intf_cfg', 'nr_link_cfg',
+      'internet_backup', 'wan_backup', 'mobile_backup', 'wan_mode', 'lte', 'mobile',
+    ];
+    for (const form of forms) {
+      try {
+        const reply = await this.api.custom('/admin/network', { form }, this.readBody, true);
+        this.log(`internet probe: ${form} → ${JSON.stringify(maskPrivate(reply)).slice(0, 1500)}`);
+      } catch (e: any) {
+        this.log(`internet probe: ${form} failed: ${e?.message ?? e}`);
+      }
     }
   }
 
@@ -1824,7 +1856,7 @@ class TplinkDecoDevice extends Device {
         this.lteFormCache = null;
         if (imei) {
           this.log(
-            `updateLteMetrics: cellular model (IMEI ${imei}) has no LTE/5G/NR API endpoint — capabilities unavailable`,
+            `updateLteMetrics: cellular model (IMEI ${maskImei(imei)}) has no LTE/5G/NR API endpoint — capabilities unavailable`,
           );
         }
         await removeCaps();
