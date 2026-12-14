@@ -436,5 +436,8 @@
   },
   "1.4.94": {
     "en": "Collects more diagnostic information about the internet connection on 4G/5G Deco models, to prepare support for showing when backup is in use."
+  },
+  "1.4.95": {
+    "en": "Support for the Deco S7, including signal strength."
   }
 }

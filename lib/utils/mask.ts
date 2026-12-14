@@ -1,5 +1,5 @@
 /** Keys whose values identify a person, a subscription or a network. */
-const PRIVATE_KEY = /^(ip|mac|apn|pin|puk|key)$|_(ip|mac|apn|pin|puk|key)$|^(ip|mac)_|imei|imsi|iccid|msisdn|phone|number|pass|pwd|user|ssid|bssid|name|dns|gateway|mask|device_id|oem_id/i;
+const PRIVATE_KEY = /^(ip|mac|apn|pin|puk|key)$|_(ip|mac|apn|pin|puk|key)$|^(ip|mac)_|imei|imsi|iccid|msisdn|phone|number|pass|pwd|user|ssid|bssid|name|dns|gateway|mask|device_id|oem_id|hw_id/i;
 /** Addresses and long digit strings, wherever they turn up. */
 const PRIVATE_VALUE = /\b\d{1,3}(\.\d{1,3}){3}\b|([0-9a-f]{2}[:-]){5}[0-9a-f]{2}|[0-9a-f]{0,4}(:[0-9a-f]{0,4}){3,}|\d{10,}/i;
 

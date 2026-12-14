@@ -1088,7 +1088,9 @@ class TplinkDecoDevice extends Device {
           }
 
           if (!isMaster) {
-            const signalLabel = (v: string | undefined) => {
+            // Text on most models; a number on the Deco S7.
+            const signalLabel = (value: string | number | undefined) => {
+              const v = value === undefined ? undefined : String(value);
               if (v === '1') return 'Weak';
               if (v === '2') return 'Good';
               if (v === '3') return 'Strong';
