@@ -2,6 +2,7 @@ import os from 'os';
 import crypto, { KeyObject } from 'crypto';
 import dns from 'dns/promises';
 import Deco from './deco';
+import LegacySession from './legacy';
 import { encryptRsa } from '././utils/rsa';
 import { AESKey, generateAESKey } from '././utils/aes';
 import { HttpClient, AppLogger } from './http';
@@ -467,8 +468,10 @@ export default class DecoAPIWraper {
       passwordKey = await this.decoInstance!.getPasswordKey();
     } catch (e: any) {
       this.logger.error('client.ts: attemptLogin: network error fetching password key:', e);
+      // This firmware has no LuCI login; use the web interface's session instead.
       if (e?.httpStatus === 401) {
-        throw Object.assign(new Error(`NETWORK: The Deco at ${this.host} answered but refused the login request (HTTP 401). Please send a diagnostic report from this app.`), { cause: e, loginTrace: trace });
+        await this.legacyLogin(password);
+        return;
       }
       // Attach the trace here too. Every NETWORK: error in the diagnostic logs
       // we have arrived with `loginTrace: []`, because these throws predate the
@@ -500,14 +503,6 @@ export default class DecoAPIWraper {
 
     this.rsa = sessionKey;
     this.sequence = sequence;
-
-    // A router that only accepted its keys as text/plain gets the login that way too.
-    if (this.c.requiresTextPlain) {
-      combo = { ...combo, contentType: false, jsonBody: false, textPlain: true };
-      this.c.forceJsonContentType = false;
-      this.c.forceJsonBody = false;
-      this.c.forceTextPlain = true;
-    }
 
     const loginReq: LoginRequest = { params: { password: encryptedPassword }, operation: 'login' };
     const args = new EndpointArgs('login');
@@ -628,6 +623,21 @@ export default class DecoAPIWraper {
     this.logger.log('client.ts: attemptLogin: login successful');
   }
 
+  private legacyLogins = 0;
+
+  private async legacyLogin(password: string): Promise<void> {
+    try {
+      this.c.legacy = await LegacySession.login(this.c, password, this.logger);
+    } catch (e: any) {
+      if (/^(NETWORK|CREDENTIALS):/.test(e?.message ?? '')) throw e;
+      this.logger.error('client.ts: legacy login failed:', e);
+      throw Object.assign(new Error(`NETWORK: Cannot reach router at ${this.host}. Check the IP and that Homey is on the same network.`), { cause: e });
+    }
+    // There is no token in this protocol. Callers treat an empty stok as
+    // "not logged in", and the value keeps cached reads apart between logins.
+    this.stok = `legacy-${++this.legacyLogins}`;
+  }
+
   public async authenticate(password: string, _trace: LoginAttempt[] = []): Promise<boolean> {
     // Resolve hostname to IPv4 before making any HTTP requests.
     // Homey Pro (2023) has IPv6 enabled; tplinkdeco.net resolves to a
@@ -696,6 +706,12 @@ export default class DecoAPIWraper {
     // silently exceeding Homey's own timeout.
     const deadline = Date.now() + 25000;
 
+    // Already known to need the other login: don't ask for the LuCI keys again.
+    if (this.c.legacy) {
+      await this.legacyLogin(password);
+      return true;
+    }
+
     // Restores this.c to the pre-attempt baseline before any failure exit.
     // Without this, a thrown RETRY: (403 session-limit) leaves whatever combo
     // was active on the shared HttpClient — e.g. jsonBody flipped on after an
@@ -711,8 +727,6 @@ export default class DecoAPIWraper {
     };
 
     for (const combo of combos) {
-      // Once the router has proved it wants text/plain, the other formats would only spend login attempts.
-      if (this.c.requiresTextPlain && _trace.length > 0 && !(combo.textPlain && combo.hashed)) continue;
       if (Date.now() > deadline) {
         this.logger.error('client.ts: authenticate: stopping combo attempts — over time budget, router is responding too slowly.');
         restoreBaseline();

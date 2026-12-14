@@ -98,7 +98,7 @@ export default class Deco {
     const args: EndpointArgs = { form: 'keys' };
     this.logger.log('deco.ts: getPasswordKey: requesting /login?form=keys');
     try {
-      const passKey: PasswordKeyResponse = await this.postKeyRequest(args);
+      const passKey: PasswordKeyResponse = await this.doPost(';stok=/login', args, readBody);
       this.logger.log('deco.ts: getPasswordKey: response error_code:', passKey?.error_code);
 
       if (passKey.error_code !== 0) {
@@ -119,27 +119,6 @@ export default class Deco {
     }
   }
 
-  /**
-   * Fetches one of the login keys. A Deco S7 answers HTTP 401 to this request
-   * when it is labelled application/json, while its own web interface sends
-   * text/plain, so retry that way before giving up.
-   */
-  private async postKeyRequest(args: EndpointArgs): Promise<any> {
-    const textPlain = 'text/plain;charset=UTF-8';
-    if (this.c.requiresTextPlain) {
-      return this.doPost(';stok=/login', args, readBody, textPlain);
-    }
-    try {
-      return await this.doPost(';stok=/login', args, readBody);
-    } catch (e: any) {
-      if (e?.httpStatus !== 401) throw e;
-      this.logger.log(`deco.ts: form=${args.form} rejected with HTTP 401 — retrying as text/plain`);
-      const response = await this.doPost(';stok=/login', args, readBody, textPlain);
-      this.c.requiresTextPlain = true;
-      return response;
-    }
-  }
-
   // Method to retrieve the session key from the server and generate an RSA key from it
   public async getSessionKey(): Promise<{
     key: KeyObject | null;
@@ -148,7 +127,7 @@ export default class Deco {
     const args: EndpointArgs = { form: 'auth' };
     this.logger.log('deco.ts: getSessionKey: requesting /login?form=auth');
     try {
-      const passKey: SessionKeyResponse = await this.postKeyRequest(args);
+      const passKey: SessionKeyResponse = await this.doPost(';stok=/login', args, readBody);
       this.logger.log('deco.ts: getSessionKey: response error_code:', passKey?.error_code, 'seq:', passKey?.result?.seq);
 
       if (passKey.error_code !== 0) {
@@ -183,6 +162,10 @@ export default class Deco {
     // failures in diagnostic reports.
     silent: boolean = false,
   ): Promise<any> {
+    // Firmware without the LuCI login has its own encryption for every request.
+    if (this.c.legacy && !isLogin) {
+      return this.c.legacy.request(path, params.form, body.toString());
+    }
     if (!key) {
       throw new Error('RSA key is missing or undefined.');
     }

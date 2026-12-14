@@ -1,4 +1,5 @@
 import { CookieJar } from 'tough-cookie';
+import type LegacySession from './legacy';
 
 interface PostConfig {
   method: 'POST';
@@ -51,8 +52,8 @@ export class HttpClient {
   public forceJsonContentType: boolean = true;
   /** Login-only probe: send form body with Content-Type text/plain;charset=UTF-8 (seen in a Deco S7 browser HAR). */
   public forceTextPlain: boolean = false;
-  /** Set once the router has answered HTTP 401 to a key request and accepted it as text/plain (Deco S7). */
-  public requiresTextPlain: boolean = false;
+  /** Set when the router only offers the web interface's own session (Deco S7). */
+  public legacy: LegacySession | null = null;
   /**
    * When true, doEncryptedPost sends the body as JSON {"sign":"...","data":"..."}
    * instead of the default URL-encoded form "sign=...&data=...". Required by
@@ -67,6 +68,36 @@ export class HttpClient {
     this.baseURL = baseURL;
     this.timeout = timeout;
     this.logger = logger;
+  }
+
+  /**
+   * Plain-text POST relative to the router's root, for firmware without the
+   * LuCI login. Returns the answer whatever its status, because that protocol
+   * starts with an HTTP 401.
+   */
+  async postText(path: string, body: string, timeout = this.timeout): Promise<{ status: number; text: string }> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { origin } = new URL(this.baseURL);
+      const response = await fetch(`${origin}${path}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          'X-Requested-With': 'XMLHttpRequest',
+          Origin: origin,
+          Referer: `${origin}/webpages/index.html`,
+        },
+        body,
+        signal: AbortSignal.timeout(timeout),
+        redirect: 'manual',
+      });
+      if (response.status >= 300 && response.status < 400 && this.baseURL.startsWith('http://')
+        && (response.headers.get('location') ?? '').startsWith('https://')) {
+        this.baseURL = this.baseURL.replace(/^http:/, 'https:');
+        continue;
+      }
+      return { status: response.status, text: await response.text() };
+    }
+    throw new Error('http.ts: redirect loop');
   }
 
   async request(config: PostConfig): Promise<{ data: any }> {

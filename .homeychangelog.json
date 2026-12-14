@@ -430,5 +430,8 @@
   },
   "1.4.92": {
     "en": "Login support for Deco routers, such as the S7, that refused the very first login request. The app no longer tries to log in to addresses outside your local network."
+  },
+  "1.4.93": {
+    "en": "Support for Deco routers, such as the S7, that use a different login method than other Deco models."
   }
 }
