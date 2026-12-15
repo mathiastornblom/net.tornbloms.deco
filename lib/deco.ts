@@ -57,6 +57,7 @@ export default class Deco {
   private sequence: number;
   private c: HttpClient;
   private logger: AppLogger;
+  private detailLogged = 0;
 
   // Constructor initializes the Deco instance with necessary encryption keys and HTTP client
   constructor(
@@ -170,7 +171,14 @@ export default class Deco {
       throw new Error('RSA key is missing or undefined.');
     }
 
-    this.logger.log(
+    // The per-request encryption details are identical every time and flooded the
+    // short log tail that diagnostic reports keep. Log them for logins and the
+    // first few requests only, so the useful lines (replies, probes, errors) stay.
+    const chatty = isLogin || this.detailLogged < 3;
+    if (!isLogin) this.detailLogged++;
+    const detail = (msg: string) => { if (chatty) this.logger.log(msg); };
+
+    if (chatty) this.logger.log(
       `deco.ts: doEncryptedPost: path=${path} form=${params.form} isLogin=${isLogin}`,
       `aesKeyLen=${String(this.aes.key).length} aesIvLen=${String(this.aes.iv).length}`,
       `seq=${sequence}`,
@@ -179,7 +187,7 @@ export default class Deco {
     try {
       // Encrypt the data using AES
       var encryptedData = AES128Encrypt(body.toString(), this.aes);
-      this.logger.log(`deco.ts: doEncryptedPost: AES encryptedData length=${encryptedData.length}`);
+      detail(`deco.ts: doEncryptedPost: AES encryptedData length=${encryptedData.length}`);
 
       const length = Number(sequence) + encryptedData.length;
       let sign: string;
@@ -199,15 +207,15 @@ export default class Deco {
       const keyBytes = (key.asymmetricKeyDetails?.modulusLength ?? 512) / 8;
       const maxBlock = keyBytes - 11;
       if (sign.length > maxBlock) {
-        this.logger.log(`deco.ts: doEncryptedPost: sign plaintext=${plainSignLen}B (>${maxBlock}, split into 2 RSA blocks)`);
+        detail(`deco.ts: doEncryptedPost: sign plaintext=${plainSignLen}B (>${maxBlock}, split into 2 RSA blocks)`);
         const first = encryptRsa(sign.substring(0, maxBlock), key);
         const second = encryptRsa(sign.substring(maxBlock), key);
         sign = `${first}${second}`;
       } else {
-        this.logger.log(`deco.ts: doEncryptedPost: sign plaintext=${plainSignLen}B (<=${maxBlock}, single RSA block)`);
+        detail(`deco.ts: doEncryptedPost: sign plaintext=${plainSignLen}B (<=${maxBlock}, single RSA block)`);
         sign = encryptRsa(sign, key);
       }
-      this.logger.log(`deco.ts: doEncryptedPost: RSA-encrypted sign length=${sign.length}`);
+      detail(`deco.ts: doEncryptedPost: RSA-encrypted sign length=${sign.length}`);
 
       // Prepare the final POST data.
       // Default: URL-encoded form body "sign=...&data=..." (works for most firmware).
@@ -218,7 +226,7 @@ export default class Deco {
         : `sign=${encodeURIComponent(sign)}&data=${encodeURIComponent(encryptedData)}`;
 
       const postDataBuffer = Buffer.from(postData);
-      this.logger.log(`deco.ts: doEncryptedPost: total POST body=${postDataBuffer.length}B`);
+      detail(`deco.ts: doEncryptedPost: total POST body=${postDataBuffer.length}B`);
 
       // Send the POST request with encrypted data.
       // There are two distinct HTTPS firmware behaviours:
@@ -233,12 +241,12 @@ export default class Deco {
           : this.c.forceJsonContentType || !this.c.baseURL.startsWith('https://')
           ? 'application/json'
           : 'application/x-www-form-urlencoded';
-      this.logger.log(`deco.ts: doEncryptedPost: using Content-Type=${encContentType} (baseURL=${this.c.baseURL.substring(0, 8)}…)`);
+      detail(`deco.ts: doEncryptedPost: using Content-Type=${encContentType} (baseURL=${this.c.baseURL.substring(0, 8)}…)`);
       const req: ResponseData = await this.doPost(path, params, postDataBuffer, encContentType);
 
       // Decrypt the response data
       const decoded = AES128Decrypt(req.data, this.aes);
-      this.logger.log(`deco.ts: doEncryptedPost: decrypted response length=${decoded.length}B`);
+      detail(`deco.ts: doEncryptedPost: decrypted response length=${decoded.length}B`);
 
       if (decoded.length === 0) {
         this.logger.log(`deco.ts: doEncryptedPost: empty decrypt for path=${path} form=${params.form} (endpoint not supported by this node)`);

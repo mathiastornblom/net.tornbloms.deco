@@ -439,5 +439,8 @@
   },
   "1.4.95": {
     "en": "Support for the Deco S7, including signal strength."
+  },
+  "1.4.96": {
+    "en": "Fixed SIM and mobile data values disappearing on 4G/5G Deco models after a brief connection or login problem. Diagnostic reports now keep more useful information."
   }
 }

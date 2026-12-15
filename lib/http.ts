@@ -62,6 +62,7 @@ export class HttpClient {
    * sent with application/json Content-Type.
    */
   public forceJsonBody: boolean = false;
+  private requestsLogged = 0;
 
   constructor(baseURL: string, timeout = 10000, logger: AppLogger = consoleLogger) {
     this.jar = new CookieJar();
@@ -104,17 +105,19 @@ export class HttpClient {
     const paramStr = `?form=${encodeURIComponent(config.params.form)}`;
 
     const cookieStr = await this.jar.getCookieString(this.baseURL);
-    this.logger.log(
-      `http.ts: POST ${config.url}?form=${config.params.form}`,
-      `body=${config.data.length}B`,
-      cookieStr ? `cookies=yes(${cookieStr.split(';').length})` : 'cookies=none',
-    );
-    // Logged separately from the line above (rather than inlined) so a diagnostic
-    // report alone is enough to confirm the exact request shape against a real
-    // browser HAR capture — no need to ask the reporter for a fresh HAR just to
-    // check headers again, the way we had to for the Content-Type/Origin/Referer
-    // investigation this week.
-    this.logger.log('http.ts: request headers:', JSON.stringify(config.headers));
+    // Request shape is identical every time: log it for the first few requests
+    // only, so the short log tail in diagnostic reports keeps the useful lines.
+    if (this.requestsLogged < 3) {
+      this.requestsLogged++;
+      this.logger.log(
+        `http.ts: POST ${config.url}?form=${config.params.form}`,
+        `body=${config.data.length}B`,
+        cookieStr ? `cookies=yes(${cookieStr.split(';').length})` : 'cookies=none',
+      );
+      // Kept so a diagnostic report alone can confirm the exact request shape
+      // against a real browser HAR capture.
+      this.logger.log('http.ts: request headers:', JSON.stringify(config.headers));
+    }
 
     // Up to 2 attempts: first over http, then https if the router redirects.
     // redirect:'manual' prevents the runtime from re-reading the POST body on redirect.

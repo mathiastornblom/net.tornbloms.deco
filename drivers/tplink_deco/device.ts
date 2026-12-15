@@ -138,6 +138,10 @@ class TplinkDecoDevice extends Device {
 
   private speedTestProbed = false;
   private internetProbed = false;
+  /** Probe results kept so they can be repeated hourly: the log tail in diagnostic reports is short. */
+  private probeSummary: string[] = [];
+  private probeRepeatAt = 0;
+  private cellularLoggedAt = 0;
 
   private reAuthFailures = 0;
   private reAuthBlockedUntil = 0;
@@ -1449,9 +1453,21 @@ class TplinkDecoDevice extends Device {
    * gives a second sample to compare. Addresses and identifiers are masked.
    */
   private async probeInternetBackup(node: unknown): Promise<void> {
-    if (this.internetProbed) return;
+    if (this.internetProbed) {
+      // Repeat the stored results once an hour so they are still in the short
+      // log tail a diagnostic report carries, long after app start.
+      if (this.probeSummary.length && Date.now() >= this.probeRepeatAt) {
+        this.probeRepeatAt = Date.now() + 60 * 60 * 1000;
+        this.log(`internet probe (repeat of start-up results, ${this.probeSummary.length} lines):`);
+        for (const l of this.probeSummary) this.log(l);
+      }
+      return;
+    }
+    this.probeRepeatAt = Date.now() + 60 * 60 * 1000;
     this.internetProbed = true;
-    this.log(`internet probe: device → ${JSON.stringify(maskPrivate(node)).slice(0, 2000)}`);
+    const deviceLine = `internet probe: device → ${JSON.stringify(maskPrivate(node)).slice(0, 2000)}`;
+    this.log(deviceLine);
+    this.probeSummary.push(deviceLine.slice(0, 900));
     const forms = [
       'internet', 'wan_ipv4',
       'lte_intf_cfg', 'lte_link_cfg', '5g_intf_cfg', '5g_link_cfg', 'nr_intf_cfg', 'nr_link_cfg',
@@ -1460,7 +1476,9 @@ class TplinkDecoDevice extends Device {
     for (const form of forms) {
       try {
         const reply = await this.api.custom('/admin/network', { form }, this.readBody, true);
-        this.log(`internet probe: ${form} → ${JSON.stringify(maskPrivate(reply)).slice(0, 1500)}`);
+        const line = `internet probe: ${form} → ${JSON.stringify(maskPrivate(reply)).slice(0, 1500)}`;
+        this.log(line);
+        if (!/"error_code":-?9001/.test(line)) this.probeSummary.push(line.slice(0, 600));
       } catch (e: any) {
         this.log(`internet probe: ${form} failed: ${e?.message ?? e}`);
       }
@@ -1836,16 +1854,28 @@ class TplinkDecoDevice extends Device {
       // On cellular models (IMEI present), also probe '5g' and 'nr' (5G NR).
       const probePrefixes = imei ? ['lte', '5g', 'nr'] : ['lte'];
       let detectedIntfCfg: LteIntfCfgResponse | undefined;
+      let transientFailure = false;
 
       for (const prefix of probePrefixes) {
         // silent=true: 2 of 3 prefixes failing with "no such callback" is the
         // expected outcome here (a model only supports one of lte/5g/nr, if
         // any) — not worth logging as an error on every poll cycle.
-        const probe = await this.safeApiCall<LteIntfCfgResponse>(
-          () => this.api.custom('/admin/network', { form: `${prefix}_intf_cfg` }, this.readBody, true),
-          defaultResp,
-          `${prefix}_intf_cfg probe`,
-        );
+        let probe: LteIntfCfgResponse = defaultResp;
+        try {
+          probe = await this.api.custom('/admin/network', { form: `${prefix}_intf_cfg` }, this.readBody, true);
+        } catch (e: any) {
+          // A dropped session (HTTP 401/403), timeout or unreachable router says
+          // nothing about whether the model has a cellular API — don't conclude
+          // "unsupported" from it.
+          const msg = String(e?.message ?? e);
+          if (
+            [401, 403, 408, 429].includes(e?.httpStatus) || e?.httpStatus >= 500 ||
+            /timeout|timed out|ECONN|EHOSTUNREACH|ENETUNREACH|NETWORK/i.test(msg)
+          ) {
+            transientFailure = true;
+          }
+          this.error(`Failed to retrieve ${prefix}_intf_cfg probe`, e);
+        }
         if (hasData(probe)) {
           this.lteFormCache = prefix;
           this.log(`updateLteMetrics: ${prefix}_intf_cfg works — caching cellular endpoint as "${prefix}"`);
@@ -1855,6 +1885,12 @@ class TplinkDecoDevice extends Device {
       }
 
       if (!detectedIntfCfg) {
+        if (transientFailure) {
+          // Leave the cache undefined so the next poll probes again, instead of
+          // switching cellular data off until the app is restarted.
+          this.log('updateLteMetrics: cellular probe failed temporarily — will retry on next poll');
+          return;
+        }
         this.lteFormCache = null;
         if (imei) {
           this.log(
@@ -1897,6 +1933,14 @@ class TplinkDecoDevice extends Device {
         await removeCaps();
         return;
       }
+    }
+
+    // Once an hour, log the raw (masked) cellular replies so a report shows which
+    // fields the router returned when a value is missing.
+    if (Date.now() - this.cellularLoggedAt > 60 * 60 * 1000) {
+      this.cellularLoggedAt = Date.now();
+      this.log(`cellular reply (${this.lteFormCache}_intf_cfg): ${JSON.stringify(maskPrivate(intfCfg)).slice(0, 1200)}`);
+      this.log(`cellular reply (${this.lteFormCache}_link_cfg): ${JSON.stringify(maskPrivate(linkCfg)).slice(0, 1200)}`);
     }
 
     // Add capabilities on first detection
