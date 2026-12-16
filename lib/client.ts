@@ -329,6 +329,13 @@ function isLocalAddress(address: string): boolean {
     && inRange(address, i.address, Number(i.cidr?.split('/')[1] ?? 32))));
 }
 
+/** True when the connection could not be established at all (as opposed to a reply we didn't like). */
+function isUnreachable(e: any): boolean {
+  const code = e?.cause?.code ?? e?.code;
+  return ['EHOSTUNREACH', 'EHOSTDOWN', 'ENETUNREACH', 'ENETDOWN', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT'].includes(code)
+    || (code === 'ETIMEDOUT' && e?.cause?.syscall === 'connect');
+}
+
 const consoleLogger: AppLogger = { log: console.log, error: console.error };
 
 // Main Client class to interact with the API
@@ -531,6 +538,14 @@ export default class DecoAPIWraper {
     } catch (e: any) {
       attempt.httpStatus = e?.httpStatus ?? null;
       attempt.msg = (e?.message ?? '').slice(0, 120) || null;
+
+      // The login never reached the router, so this says nothing about the format.
+      // Trying the next combo can send the other password form once the router is
+      // back, which it counts as a wrong password towards a lockout.
+      if (isUnreachable(e)) {
+        attempt.msg = `unreachable: ${e?.cause?.code ?? e?.code}`;
+        throw Object.assign(new Error(`NETWORK: Cannot reach router at ${this.host}. Check the IP and that Homey is on the same network.`), { cause: e });
+      }
 
       if (e?.httpStatus === 403) {
         // A 403 on the login endpoint has two very different causes that look

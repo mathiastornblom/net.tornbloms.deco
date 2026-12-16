@@ -442,5 +442,8 @@
   },
   "1.4.96": {
     "en": "Fixed SIM and mobile data values disappearing on 4G/5G Deco models after a brief connection or login problem. Diagnostic reports now keep more useful information."
+  },
+  "1.4.97": {
+    "en": "Fixed false \"wrong password\" errors when the router briefly could not be reached. Diagnostic reports now keep more useful information."
   }
 }

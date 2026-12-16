@@ -63,6 +63,8 @@ export class HttpClient {
    */
   public forceJsonBody: boolean = false;
   private requestsLogged = 0;
+  /** Counted here, not in Deco: a new Deco is created for every API call. */
+  public detailLogged = 0;
 
   constructor(baseURL: string, timeout = 10000, logger: AppLogger = consoleLogger) {
     this.jar = new CookieJar();

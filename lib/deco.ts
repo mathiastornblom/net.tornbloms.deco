@@ -57,7 +57,6 @@ export default class Deco {
   private sequence: number;
   private c: HttpClient;
   private logger: AppLogger;
-  private detailLogged = 0;
 
   // Constructor initializes the Deco instance with necessary encryption keys and HTTP client
   constructor(
@@ -174,8 +173,8 @@ export default class Deco {
     // The per-request encryption details are identical every time and flooded the
     // short log tail that diagnostic reports keep. Log them for logins and the
     // first few requests only, so the useful lines (replies, probes, errors) stay.
-    const chatty = isLogin || this.detailLogged < 3;
-    if (!isLogin) this.detailLogged++;
+    const chatty = isLogin || this.c.detailLogged < 3;
+    if (!isLogin) this.c.detailLogged++;
     const detail = (msg: string) => { if (chatty) this.logger.log(msg); };
 
     if (chatty) this.logger.log(
